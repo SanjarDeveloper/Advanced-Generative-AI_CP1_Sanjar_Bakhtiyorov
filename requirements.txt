@@ -1,0 +1,12 @@
+streamlit
+langchain
+langchain-community
+langchain-openai
+python-dotenv
+openai
+langchain-classic
+chromadb
+tiktoken
+pypdf
+pygithub
+pysqlite3-binary
