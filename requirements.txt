@@ -5,6 +5,7 @@ langchain-openai
 python-dotenv
 openai
 langchain-classic
+langchain-chroma
 chromadb
 tiktoken
 pypdf
