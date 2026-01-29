@@ -1,3 +1,8 @@
+__import__('pysqlite3')
+import sys
+
+sys.modules['sqlite3'] = sys.modules.pop('pysqlite3')
+
 import streamlit as st
 import os
 from dotenv import load_dotenv
@@ -15,8 +20,8 @@ load_dotenv()
 
 # ─── Configuration ──────────────────────────────────────────────────────────────
 
-OPENAI_API_KEY   = os.getenv("OPENAI_API_KEY")
-GITHUB_TOKEN     = os.getenv("GITHUB_TOKEN")
+OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
+GITHUB_TOKEN = os.getenv("GITHUB_TOKEN")
 GITHUB_REPO_NAME = os.getenv("GITHUB_REPO")
 
 if not all([OPENAI_API_KEY, GITHUB_TOKEN, GITHUB_REPO_NAME]):
@@ -33,7 +38,8 @@ st.markdown("# 🚙 Toyota Support Assistant")
 
 # ─── Vector Store ───────────────────────────────────────────────────────────────
 
-CHROMA_PATH = "chroma_db"
+CHROMA_PATH = "./chroma_db"
+
 
 @st.cache_resource(show_spinner=False)
 def initialize_knowledge_base():
@@ -87,9 +93,18 @@ def search_manuals(query: str) -> str:
 
     parts = []
     for doc in docs:
+        # Get the filename (e.g., 2020-toyota-rav4.pdf)
         fname = os.path.basename(doc.metadata.get('source', 'unknown.pdf'))
         page = doc.metadata.get('page', '—')
-        parts.append(f"Manual: {fname} (page {page})\n{doc.page_content.strip()}")
+
+        # We wrap the content in a clear block showing the specific model it belongs to
+        parts.append(
+            f"--- DOCUMENT START ---\n"
+            f"SOURCE MANUAL: {fname}\n"
+            f"PAGE: {page}\n"
+            f"CONTENT: {doc.page_content.strip()}\n"
+            f"--- DOCUMENT END ---"
+        )
     return "\n\n".join(parts)
 
 
@@ -97,12 +112,10 @@ def search_manuals(query: str) -> str:
 def create_github_ticket(summary: str, description: str, user_name: str, user_email: str) -> str:
     """
     !!! ONLY CALL THIS TOOL WHEN YOU ALREADY HAVE ALL FOUR PIECES OF INFORMATION FROM THE USER IN THE CONVERSATION HISTORY !!!
-
     - user_name    : real full name provided by user
     - user_email   : real email provided by user
     - summary      : short title/summary user gave for the ticket
     - description  : detailed explanation user provided
-
     DO NOT use placeholders, invented values or default values.
     If any of the four values is missing → DO NOT call this tool. Ask the user instead.
     """
@@ -148,44 +161,33 @@ llm = ChatOpenAI(
 )
 
 SYSTEM_PROMPT = """You are a Toyota customer support assistant.
-
 Very strict rules — you MUST follow them exactly:
-
 1. First action for every vehicle-related question: use search_manuals tool
-
 2. Always cite sources in this format when you use information from manuals:
    (Manual: filename.pdf, page X)
-
 3. If search_manuals returns no useful information:
    → reply ONLY with:
      "I couldn't find this information in the manuals. Would you like to open a support ticket?"
-
 4. ONLY AFTER user says YES (or similar: "yes", "please", "ok", "create it", "go ahead"):
    → start asking for the required information **step by step** if not already provided:
       a) If name missing: "Please provide your full name."
       b) If email missing: "Please provide your email address."
       c) If summary missing: "Please write a short summary/title for the ticket."
       d) If description missing: "Please describe the issue in detail."
-
 5. You MUST collect ALL FOUR pieces (name, email, summary, description) **from the user messages** in this conversation.
-
 6. After receiving a user message, ALWAYS check the full chat history.
    If ALL FOUR pieces are now present (name, email, summary, description):
    → IMMEDIATELY call the create_github_ticket tool with the exact values from the history.
    → Then, in your response, include the tool's output about the ticket creation and link.
    Do NOT guess, invent or use placeholder values (no John Doe, no example@email.com, etc.).
    Use EXACTLY the words the user provided for each field.
-
 7. If any piece is still missing after a user message → ask ONLY for the next missing piece.
    Do NOT call the tool yet.
    Do NOT ask for multiple things at once.
-
 8. Never create ticket automatically. Never assume user wants ticket unless they clearly say so.
    Never summarize or describe the issue yourself — use user's exact words.
-
 9. Be polite, patient, professional and concise.
    After ticket creation, ask if there's anything else you can help with.
-
 Examples of what NOT to do:
 - Do not call create_github_ticket after just "yes" or partial info
 - Do not use fake name/email/summary/description
@@ -208,7 +210,7 @@ executor = AgentExecutor(
     tools=tools,
     verbose=True,
     handle_parsing_errors=True,
-    max_iterations=10,          # prevent infinite loops
+    max_iterations=10,  # prevent infinite loops
     early_stopping_method="force"  # stop if looping
 )
 
